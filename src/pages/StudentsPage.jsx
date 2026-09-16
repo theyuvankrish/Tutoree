@@ -5,7 +5,7 @@ import { StudentForm } from '../components/StudentForm'
 import { PaymentModal } from '../components/PaymentModal'
 import { useStudents } from '../hooks/useStudents'
 import { useFees } from '../hooks/useFees'
-import { Plus, Search, Edit2, Trash2, Check, Circle } from 'lucide-react'
+import { Plus, Search, Edit2, Trash2, Check, Circle, Phone } from 'lucide-react'
 
 const MONTH_NAMES_SHORT = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec']
 
@@ -184,7 +184,22 @@ export function StudentsPage() {
                               {student.name}
                             </span>
                           </td>
-                          <td className="px-4 py-3 text-sm text-gray-500 dark:text-gray-400">{student.phone || '—'}</td>
+                          <td className="px-4 py-3 text-sm text-gray-500 dark:text-gray-400">
+                            {student.phone ? (
+                              <div className="flex items-center gap-2">
+                                <span>{student.phone}</span>
+                                <a
+                                  href={`tel:${student.phone}`}
+                                  className="p-1 rounded-full bg-green-50 text-green-600 hover:bg-green-100 dark:bg-green-900/30 dark:text-green-400 dark:hover:bg-green-900/50 transition-colors flex-shrink-0 md:hidden lg:flex"
+                                  title="Call"
+                                >
+                                  <Phone size={14} />
+                                </a>
+                              </div>
+                            ) : (
+                              '—'
+                            )}
+                          </td>
                           <td className="px-4 py-3 text-sm text-gray-700 dark:text-gray-300 text-right font-medium">{formatCurrency(student.monthly_fee)}</td>
                           <td className="px-4 py-3 text-center">
                             <button
@@ -264,7 +279,18 @@ export function StudentsPage() {
                       <div className="flex items-start justify-between mb-2">
                         <div>
                           <p className="font-medium text-sm text-gray-900 dark:text-gray-100">{student.name}</p>
-                          <p className="text-xs text-gray-400 dark:text-gray-500 dark:text-gray-400">{student.phone ? `${student.phone}` : ''}</p>
+                          <div className="flex items-center gap-2 mt-0.5">
+                            <p className="text-xs text-gray-400 dark:text-gray-500 dark:text-gray-400">{student.phone || 'No phone'}</p>
+                            {student.phone && (
+                              <a
+                                href={`tel:${student.phone}`}
+                                className="p-1.5 rounded-full bg-green-50 text-green-600 hover:bg-green-100 dark:bg-green-900/30 dark:text-green-400 dark:hover:bg-green-900/50 transition-colors flex-shrink-0"
+                                title="Call"
+                              >
+                                <Phone size={14} />
+                              </a>
+                            )}
+                          </div>
                         </div>
                         <div className="flex items-center gap-1">
                           <button
