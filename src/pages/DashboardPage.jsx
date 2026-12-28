@@ -2,6 +2,7 @@ import { useState, useMemo } from 'react'
 import { Layout } from '../components/Layout'
 import { MonthSelector } from '../components/MonthSelector'
 import { SummaryCard } from '../components/SummaryCard'
+import { MonthlyCollectionChart } from '../components/MonthlyCollectionChart'
 import { useStudents } from '../hooks/useStudents'
 import { useFees } from '../hooks/useFees'
 import { useDashboard } from '../hooks/useDashboard'
@@ -12,23 +13,10 @@ import {
   getPrevMonthYear,
   getNextMonthYear
 } from '../utils/dateUtils'
-import { BarChart, Bar, XAxis, YAxis, CartesianGrid, Tooltip, ResponsiveContainer } from 'recharts'
 import { IndianRupee, TrendingUp, Clock, UserCheck, UserX, Wallet } from 'lucide-react'
 
 function formatCurrency(amount) {
   return '₹' + Number(amount || 0).toLocaleString('en-IN')
-}
-
-function CustomTooltip({ active, payload, label }) {
-  if (active && payload && payload.length) {
-    return (
-      <div className="bg-white dark:bg-gray-800 rounded-lg shadow-lg border border-gray-100 dark:border-gray-700 px-3 py-2">
-        <p className="text-xs font-medium text-gray-900 dark:text-gray-100">{label}</p>
-        <p className="text-sm font-semibold text-blue-600">{formatCurrency(payload[0].value)}</p>
-      </div>
-    )
-  }
-  return null
 }
 
 export function DashboardPage() {
@@ -38,7 +26,7 @@ export function DashboardPage() {
 
   const { students } = useStudents()
   const { getPaymentForStudent, getIncomingCarryForward, getStudentDueAmount } = useFees(selectedMonth, selectedYear)
-  const { monthlyData, totalCollected } = useDashboard(selectedMonth, selectedYear)
+  const { monthlyData, totalCollected } = useDashboard(students, selectedMonth, selectedYear)
 
   const { month: prevMonth } = getPrevMonthYear(selectedMonth, selectedYear)
   const { month: nextMonth } = getNextMonthYear(selectedMonth, selectedYear)
@@ -137,6 +125,11 @@ export function DashboardPage() {
     return undefined
   }, [stats.totalIncomingCarry, stats.totalCarriedOut, prevMonth, nextMonth])
 
+  const handleMonthSelect = (m, y) => {
+    setSelectedMonth(m)
+    setSelectedYear(y)
+  }
+
   return (
     <Layout>
       {/* Header */}
@@ -147,7 +140,7 @@ export function DashboardPage() {
             {MONTH_NAMES[selectedMonth - 1]} {selectedYear} overview · {enrolledStudents.length} enrolled student{enrolledStudents.length !== 1 ? 's' : ''}
           </p>
         </div>
-        <MonthSelector month={selectedMonth} year={selectedYear} onChange={(m, y) => { setSelectedMonth(m); setSelectedYear(y) }} />
+        <MonthSelector month={selectedMonth} year={selectedYear} onChange={handleMonthSelect} />
       </div>
 
       {/* All-time total banner */}
@@ -198,48 +191,28 @@ export function DashboardPage() {
         />
       </div>
 
-      <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
-        {/* Monthly Collection Chart */}
-        <div className="bg-white dark:bg-gray-800 rounded-xl border border-gray-100 dark:border-gray-700 p-5 shadow-sm">
-          <h3 className="text-sm font-semibold text-gray-700 dark:text-gray-300 mb-4">Monthly Collection</h3>
-          {monthlyData.length > 0 ? (
-            <ResponsiveContainer width="100%" height={260}>
-              <BarChart data={monthlyData} margin={{ top: 5, right: 5, left: 5, bottom: 5 }}>
-                <CartesianGrid strokeDasharray="3 3" stroke="#f3f4f6" />
-                <XAxis
-                  dataKey="shortName"
-                  tick={{ fontSize: 12, fill: '#9ca3af' }}
-                  axisLine={{ stroke: '#e5e7eb' }}
-                  tickLine={false}
-                />
-                <YAxis
-                  tick={{ fontSize: 12, fill: '#9ca3af' }}
-                  axisLine={false}
-                  tickLine={false}
-                  tickFormatter={(v) => `₹${(v / 1000).toFixed(0)}k`}
-                />
-                <Tooltip content={<CustomTooltip />} />
-                <Bar dataKey="collected" fill="#3b82f6" radius={[6, 6, 0, 0]} maxBarSize={40} />
-              </BarChart>
-            </ResponsiveContainer>
-          ) : (
-            <div className="flex items-center justify-center h-[260px]">
-              <p className="text-sm text-gray-400">No collection data yet</p>
-            </div>
-          )}
+      <div className="grid grid-cols-1 lg:grid-cols-12 gap-6">
+        {/* Modern Horizontally Scrollable Monthly Collection Chart */}
+        <div className="lg:col-span-7">
+          <MonthlyCollectionChart
+            monthlyData={monthlyData}
+            selectedMonth={selectedMonth}
+            selectedYear={selectedYear}
+            onSelectMonth={handleMonthSelect}
+          />
         </div>
 
         {/* Student-wise Collection */}
-        <div className="bg-white dark:bg-gray-800 rounded-xl border border-gray-100 dark:border-gray-700 p-5 shadow-sm">
-          <h3 className="text-sm font-semibold text-gray-700 dark:text-gray-300 mb-4">
+        <div className="lg:col-span-5 bg-white dark:bg-gray-800 rounded-2xl border border-gray-100 dark:border-gray-700/80 p-5 shadow-sm flex flex-col">
+          <h3 className="text-sm font-semibold text-gray-900 dark:text-gray-100 mb-4">
             Student Collection — {MONTH_NAMES[selectedMonth - 1]}
           </h3>
           {studentPayments.length === 0 ? (
-            <div className="flex items-center justify-center h-[260px]">
+            <div className="flex items-center justify-center flex-1 min-h-[280px]">
               <p className="text-sm text-gray-400">No students enrolled in {MONTH_NAMES[selectedMonth - 1]} {selectedYear}</p>
             </div>
           ) : (
-            <div className="max-h-[300px] overflow-y-auto">
+            <div className="max-h-[410px] overflow-y-auto">
               <table className="w-full">
                 <thead className="sticky top-0 bg-white dark:bg-gray-800">
                   <tr className="border-b border-gray-100 dark:border-gray-700">
@@ -251,7 +224,7 @@ export function DashboardPage() {
                 <tbody className="divide-y divide-gray-50 dark:divide-gray-700">
                   {studentPayments.map(s => (
                     <tr key={s.id} className="hover:bg-gray-50/50 dark:hover:bg-gray-700/50 transition-colors">
-                      <td className="px-3 py-2 text-sm text-gray-900 dark:text-gray-100">
+                      <td className="px-3 py-2.5 text-sm text-gray-900 dark:text-gray-100">
                         <div className="flex items-center gap-2">
                           <span
                             className={`w-1.5 h-1.5 rounded-full ${
@@ -261,7 +234,7 @@ export function DashboardPage() {
                           <span>{s.name}</span>
                         </div>
                       </td>
-                      <td className="px-3 py-2 text-sm text-gray-500 dark:text-gray-400 text-right">
+                      <td className="px-3 py-2.5 text-sm text-gray-500 dark:text-gray-400 text-right">
                         <span>{formatCurrency(s.totalDue)}</span>
                         {s.incomingCarry > 0 && (
                           <span className="block text-[10px] text-indigo-600 dark:text-indigo-400">
@@ -269,7 +242,7 @@ export function DashboardPage() {
                           </span>
                         )}
                       </td>
-                      <td className="px-3 py-2 text-sm font-medium text-right">
+                      <td className="px-3 py-2.5 text-sm font-medium text-right">
                         {s.isPaid ? (
                           <div>
                             <span className="text-emerald-600 dark:text-emerald-400">{formatCurrency(s.paid)}</span>
