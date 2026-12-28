@@ -1,7 +1,7 @@
 import { useState, useEffect, useCallback } from 'react'
 import { supabase } from '../lib/supabase'
 import { useAuth } from '../contexts/AuthContext'
-import { getTodayDateString } from '../utils/dateUtils'
+import { getTodayDateString, getStudentJoinedDate } from '../utils/dateUtils'
 
 function normalizeSchemaError(error) {
   if (!error) return null
@@ -24,20 +24,77 @@ export function useStudents() {
   const fetchStudents = useCallback(async () => {
     if (!user) return
     setLoading(true)
-    const { data, error } = await supabase
-      .from('students')
-      .select('*')
-      .eq('teacher_id', user.id)
-      .order('is_active', { ascending: false })
-      .order('name', { ascending: true })
 
-    if (error) {
-      setError(error.message)
-    } else {
-      setStudents(data || [])
-      setError(null)
+    const [studentsRes, paymentsRes] = await Promise.all([
+      supabase
+        .from('students')
+        .select('*')
+        .eq('teacher_id', user.id)
+        .order('is_active', { ascending: false })
+        .order('name', { ascending: true }),
+      supabase
+        .from('fee_payments')
+        .select('student_id, month, year')
+        .eq('teacher_id', user.id)
+    ])
+
+    if (studentsRes.error) {
+      setError(studentsRes.error.message)
+      setLoading(false)
+      return
     }
+
+    const rawStudents = studentsRes.data || []
+    const allPayments = paymentsRes.data || []
+
+    // Find earliest recorded fee month per student so historical data (e.g. May/June)
+    // entered before the student row's created_at date is never hidden
+    const earliestByStudent = new Map()
+    allPayments.forEach(p => {
+      if (!p.month || !p.year) return
+      const idx = p.year * 12 + p.month
+      const existing = earliestByStudent.get(p.student_id)
+      if (!existing || idx < existing.idx) {
+        earliestByStudent.set(p.student_id, { idx, month: p.month, year: p.year })
+      }
+    })
+
+    const updatesToPersist = []
+    const normalizedStudents = rawStudents.map(student => {
+      const earliest = earliestByStudent.get(student.id)
+      if (!earliest) return student
+
+      const joinedStr = getStudentJoinedDate(student)
+      if (!joinedStr) return student
+
+      const [jy, jm] = joinedStr.split('-').map(Number)
+      if (!isNaN(jy) && !isNaN(jm) && jy * 12 + jm > earliest.idx) {
+        const correctedDate = `${earliest.year}-${String(earliest.month).padStart(2, '0')}-01`
+        if (Object.prototype.hasOwnProperty.call(student, 'joined_date')) {
+          updatesToPersist.push({ id: student.id, joined_date: correctedDate })
+        }
+        return { ...student, joined_date: correctedDate }
+      }
+
+      return student
+    })
+
+    setStudents(normalizedStudents)
+    setError(null)
     setLoading(false)
+
+    // Sync healed joined_date values back to Supabase in background
+    if (updatesToPersist.length > 0) {
+      Promise.all(
+        updatesToPersist.map(u =>
+          supabase
+            .from('students')
+            .update({ joined_date: u.joined_date })
+            .eq('id', u.id)
+            .eq('teacher_id', user.id)
+        )
+      ).catch(() => {})
+    }
   }, [user])
 
   useEffect(() => {

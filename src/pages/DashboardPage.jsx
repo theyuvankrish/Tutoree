@@ -38,15 +38,19 @@ export function DashboardPage() {
 
   const { students } = useStudents()
   const { getPaymentForStudent, getIncomingCarryForward, getStudentDueAmount } = useFees(selectedMonth, selectedYear)
-  const { monthlyData, totalCollected } = useDashboard(students)
+  const { monthlyData, totalCollected } = useDashboard(selectedMonth, selectedYear)
 
   const { month: prevMonth } = getPrevMonthYear(selectedMonth, selectedYear)
   const { month: nextMonth } = getNextMonthYear(selectedMonth, selectedYear)
 
-  // Only include active students who had joined on or before the selected month/year
+  // Include active students enrolled on or before selected month, plus any student with an existing fee record in this month
   const enrolledStudents = useMemo(() => {
-    return students.filter(s => s.is_active && isStudentEnrolledInMonth(s, selectedMonth, selectedYear))
-  }, [students, selectedMonth, selectedYear])
+    return students.filter(s => {
+      const hasRecordThisMonth = Boolean(getPaymentForStudent(s.id))
+      if (hasRecordThisMonth) return true
+      return s.is_active && isStudentEnrolledInMonth(s, selectedMonth, selectedYear)
+    })
+  }, [students, selectedMonth, selectedYear, getPaymentForStudent])
 
   const stats = useMemo(() => {
     let collected = 0

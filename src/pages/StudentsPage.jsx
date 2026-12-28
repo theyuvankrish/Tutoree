@@ -93,10 +93,11 @@ export function StudentsPage() {
       return <span className="text-xs text-gray-300 dark:text-gray-600">—</span>
     }
 
+    const payment = getPaymentForStudent(student.id)
     const isEnrolled = isStudentEnrolledInMonth(student, selectedMonth, selectedYear)
     const joinedDate = getStudentJoinedDate(student)
 
-    if (!isEnrolled) {
+    if (!isEnrolled && !payment) {
       return (
         <span
           className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg text-xs font-medium bg-gray-100 dark:bg-gray-700/60 text-gray-400 dark:text-gray-500"
@@ -107,7 +108,6 @@ export function StudentsPage() {
       )
     }
 
-    const payment = getPaymentForStudent(student.id)
     const incomingCarry = getIncomingCarryForward(student)
     const totalDue = getStudentDueAmount(student)
 

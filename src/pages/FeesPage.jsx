@@ -39,10 +39,14 @@ export function FeesPage() {
   const { month: prevMonth } = getPrevMonthYear(selectedMonth, selectedYear)
   const { month: nextMonth, year: nextYear } = getNextMonthYear(selectedMonth, selectedYear)
 
-  // Only include active students who had joined on or before the selected month/year
+  // Include active students enrolled on or before selected month, plus any student with an existing fee record in this month
   const enrolledStudents = useMemo(() => {
-    return students.filter(s => s.is_active && isStudentEnrolledInMonth(s, selectedMonth, selectedYear))
-  }, [students, selectedMonth, selectedYear])
+    return students.filter(s => {
+      const hasRecordThisMonth = Boolean(getPaymentForStudent(s.id))
+      if (hasRecordThisMonth) return true
+      return s.is_active && isStudentEnrolledInMonth(s, selectedMonth, selectedYear)
+    })
+  }, [students, selectedMonth, selectedYear, getPaymentForStudent])
 
   const { paidStudents, unpaidStudents, carriedStudents, totalCollected, totalCarriedOut } = useMemo(() => {
     const paid = []

@@ -1,9 +1,9 @@
 import { useState, useEffect, useCallback, useMemo } from 'react'
 import { supabase } from '../lib/supabase'
 import { useAuth } from '../contexts/AuthContext'
-import { isStudentEnrolledInMonth, MONTH_NAMES_SHORT } from '../utils/dateUtils'
+import { MONTH_NAMES_SHORT } from '../utils/dateUtils'
 
-export function useDashboard(students = []) {
+export function useDashboard(anchorMonth, anchorYear) {
   const { user } = useAuth()
   const [rawPayments, setRawPayments] = useState([])
   const [loading, setLoading] = useState(true)
@@ -28,29 +28,19 @@ export function useDashboard(students = []) {
     fetchPaymentsData()
   }, [fetchPaymentsData])
 
-  const studentMap = useMemo(() => {
-    const map = new Map()
-    students.forEach(s => map.set(s.id, s))
-    return map
-  }, [students])
-
-  // Filter out 0-amount carry-forward markers and any payment prior to a student's joining month
+  // Never hide actual recorded payments (amount > 0); only exclude 0-amount carry-forward markers
   const validPayments = useMemo(() => {
-    return rawPayments.filter(p => {
-      if (!p.amount || p.amount <= 0) return false
-      const student = studentMap.get(p.student_id)
-      if (student && !isStudentEnrolledInMonth(student, p.month, p.year)) {
-        return false
-      }
-      return true
-    })
-  }, [rawPayments, studentMap])
+    return rawPayments.filter(p => p.amount && p.amount > 0)
+  }, [rawPayments])
 
   const { monthlyData, totalCollected } = useMemo(() => {
     const now = new Date()
+    const baseMonth = anchorMonth || (now.getMonth() + 1)
+    const baseYear = anchorYear || now.getFullYear()
+
     const months = []
     for (let i = 5; i >= 0; i--) {
-      const d = new Date(now.getFullYear(), now.getMonth() - i, 1)
+      const d = new Date(baseYear, baseMonth - 1 - i, 1)
       months.push({ month: d.getMonth() + 1, year: d.getFullYear() })
     }
 
@@ -70,7 +60,7 @@ export function useDashboard(students = []) {
     const allTimeTotal = validPayments.reduce((sum, p) => sum + p.amount, 0)
 
     return { monthlyData: chartData, totalCollected: allTimeTotal }
-  }, [validPayments])
+  }, [validPayments, anchorMonth, anchorYear])
 
   return {
     monthlyData,
