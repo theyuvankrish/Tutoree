@@ -1,6 +1,19 @@
 import { useState, useEffect, useCallback } from 'react'
 import { supabase } from '../lib/supabase'
 import { useAuth } from '../contexts/AuthContext'
+import { getTodayDateString } from '../utils/dateUtils'
+
+function normalizeSchemaError(error) {
+  if (!error) return null
+  const msg = error.message || ''
+  if (error.code === 'PGRST204' || msg.includes('joined_date')) {
+    return {
+      ...error,
+      message: 'Database update required: Please run supabase-migration.sql in your Supabase SQL Editor to save joining dates.'
+    }
+  }
+  return error
+}
 
 export function useStudents() {
   const { user } = useAuth()
@@ -31,41 +44,49 @@ export function useStudents() {
     fetchStudents()
   }, [fetchStudents])
 
-  const addStudent = async ({ name, phone, class: cls, monthly_fee, is_active }) => {
+  const addStudent = async ({ name, phone, class: cls, monthly_fee, joined_date, is_active }) => {
+    const payload = {
+      teacher_id: user.id,
+      name,
+      phone: phone || '',
+      class: cls || '',
+      monthly_fee: parseInt(monthly_fee, 10) || 0,
+      joined_date: joined_date || getTodayDateString(),
+      is_active: is_active !== false
+    }
+
     const { data, error } = await supabase
       .from('students')
-      .insert({
-        teacher_id: user.id,
-        name,
-        phone: phone || '',
-        class: cls || '',
-        monthly_fee: parseInt(monthly_fee) || 0,
-        is_active: is_active !== false
-      })
+      .insert(payload)
       .select()
       .single()
 
-    if (error) return { error }
+    if (error) return { error: normalizeSchemaError(error) }
     await fetchStudents()
     return { data }
   }
 
   const updateStudent = async (id, updates) => {
+    const payload = {
+      name: updates.name,
+      phone: updates.phone || '',
+      class: updates.class || '',
+      monthly_fee: parseInt(updates.monthly_fee, 10) || 0,
+      is_active: updates.is_active
+    }
+    if (updates.joined_date) {
+      payload.joined_date = updates.joined_date
+    }
+
     const { data, error } = await supabase
       .from('students')
-      .update({
-        name: updates.name,
-        phone: updates.phone || '',
-        class: updates.class,
-        monthly_fee: parseInt(updates.monthly_fee) || 0,
-        is_active: updates.is_active
-      })
+      .update(payload)
       .eq('id', id)
       .eq('teacher_id', user.id)
       .select()
       .single()
 
-    if (error) return { error }
+    if (error) return { error: normalizeSchemaError(error) }
     await fetchStudents()
     return { data }
   }

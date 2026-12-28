@@ -5,12 +5,18 @@ import { StudentForm } from '../components/StudentForm'
 import { PaymentModal } from '../components/PaymentModal'
 import { useStudents } from '../hooks/useStudents'
 import { useFees } from '../hooks/useFees'
-import { Plus, Search, Edit2, Trash2, Check, Circle, Phone } from 'lucide-react'
-
-const MONTH_NAMES_SHORT = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec']
+import {
+  MONTH_NAMES_SHORT,
+  getStudentJoinedDate,
+  isStudentEnrolledInMonth,
+  formatDateDisplay,
+  getPrevMonthYear,
+  getNextMonthYear
+} from '../utils/dateUtils'
+import { Plus, Search, Edit2, Trash2, Check, Circle, Phone, ArrowRight, Calendar } from 'lucide-react'
 
 function formatCurrency(amount) {
-  return '₹' + Number(amount).toLocaleString('en-IN')
+  return '₹' + Number(amount || 0).toLocaleString('en-IN')
 }
 
 export function StudentsPage() {
@@ -24,7 +30,17 @@ export function StudentsPage() {
   const [deleteConfirm, setDeleteConfirm] = useState(null)
 
   const { students, loading, addStudent, updateStudent, toggleActive, deleteStudent } = useStudents()
-  const { payments, markPaid, markUnpaid, getPaymentForStudent } = useFees(selectedMonth, selectedYear)
+  const {
+    markPaid,
+    carryForwardFee,
+    markUnpaid,
+    getPaymentForStudent,
+    getIncomingCarryForward,
+    getStudentDueAmount
+  } = useFees(selectedMonth, selectedYear)
+
+  const { month: prevMonth } = getPrevMonthYear(selectedMonth, selectedYear)
+  const { month: nextMonth } = getNextMonthYear(selectedMonth, selectedYear)
 
   const filteredStudents = useMemo(() => {
     if (!search.trim()) return students
@@ -44,7 +60,6 @@ export function StudentsPage() {
       if (!groups[cls]) groups[cls] = []
       groups[cls].push(s)
     })
-    // Sort group keys: numeric first, then alphabetical
     const sorted = Object.keys(groups).sort((a, b) => {
       const numA = parseInt(a, 10)
       const numB = parseInt(b, 10)
@@ -73,15 +88,82 @@ export function StudentsPage() {
     setDeleteConfirm(null)
   }
 
-  const handlePaymentClick = (student) => {
-    const payment = getPaymentForStudent(student.id)
-    if (payment) {
-      // Already paid — toggle unpaid
-      markUnpaid(student.id)
-    } else {
-      // Open payment modal
-      setPaymentStudent(student)
+  const renderFeeButton = (student, compact = false) => {
+    if (!student.is_active) {
+      return <span className="text-xs text-gray-300 dark:text-gray-600">—</span>
     }
+
+    const isEnrolled = isStudentEnrolledInMonth(student, selectedMonth, selectedYear)
+    const joinedDate = getStudentJoinedDate(student)
+
+    if (!isEnrolled) {
+      return (
+        <span
+          className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg text-xs font-medium bg-gray-100 dark:bg-gray-700/60 text-gray-400 dark:text-gray-500"
+          title={joinedDate ? `Joined on ${formatDateDisplay(joinedDate)}` : 'Not joined in this month'}
+        >
+          Not joined
+        </span>
+      )
+    }
+
+    const payment = getPaymentForStudent(student.id)
+    const incomingCarry = getIncomingCarryForward(student)
+    const totalDue = getStudentDueAmount(student)
+
+    const isCarriedOnly = payment?.is_carried_forward && payment.amount === 0
+    const isPartialCarry = payment?.is_carried_forward && payment.amount > 0
+    const isPaid = payment && !isCarriedOnly
+
+    if (isCarriedOnly) {
+      return (
+        <button
+          onClick={() => setPaymentStudent(student)}
+          className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg text-xs font-medium bg-indigo-50 dark:bg-indigo-900/30 text-indigo-700 dark:text-indigo-300 hover:bg-indigo-100 dark:hover:bg-indigo-900/50 transition-all cursor-pointer"
+          title={`Carried forward ${formatCurrency(payment.carried_forward_amount)} to ${MONTH_NAMES_SHORT[nextMonth - 1]}. Click to manage.`}
+        >
+          <ArrowRight size={12} />
+          <span>
+            {compact
+              ? `→ ${MONTH_NAMES_SHORT[nextMonth - 1]}`
+              : `${formatCurrency(payment.carried_forward_amount)} → ${MONTH_NAMES_SHORT[nextMonth - 1]}`}
+          </span>
+        </button>
+      )
+    }
+
+    if (isPaid) {
+      return (
+        <button
+          onClick={() => setPaymentStudent(student)}
+          className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg text-xs font-medium bg-emerald-50 dark:bg-emerald-900/30 text-emerald-700 dark:text-emerald-400 hover:bg-emerald-100 dark:hover:bg-emerald-900/50 transition-all cursor-pointer"
+          title={
+            isPartialCarry
+              ? `Paid ${formatCurrency(payment.amount)} · Carried ${formatCurrency(payment.carried_forward_amount)} to ${MONTH_NAMES_SHORT[nextMonth - 1]}. Click to manage.`
+              : `Paid ${formatCurrency(payment.amount)} on ${formatDateDisplay(payment.paid_on, false)}. Click to manage.`
+          }
+        >
+          <Check size={12} />
+          <span>{formatCurrency(payment.amount)}</span>
+          {isPartialCarry && (
+            <span className="text-[11px] text-indigo-600 dark:text-indigo-400 ml-0.5">
+              (+{formatCurrency(payment.carried_forward_amount)} → {MONTH_NAMES_SHORT[nextMonth - 1]})
+            </span>
+          )}
+        </button>
+      )
+    }
+
+    return (
+      <button
+        onClick={() => setPaymentStudent(student)}
+        className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg text-xs font-medium bg-amber-50 dark:bg-amber-900/30 text-amber-600 dark:text-amber-400 hover:bg-emerald-50 dark:hover:bg-emerald-900/30 hover:text-emerald-700 dark:hover:text-emerald-400 transition-all cursor-pointer"
+        title={`Due: ${formatCurrency(totalDue)}. Click to mark paid or carry forward.`}
+      >
+        <Circle size={11} />
+        <span>{incomingCarry > 0 ? `Due ${formatCurrency(totalDue)}` : 'Unpaid'}</span>
+      </button>
+    )
   }
 
   return (
@@ -90,7 +172,7 @@ export function StudentsPage() {
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 mb-6">
         <div>
           <h2 className="text-lg font-semibold text-gray-900 dark:text-gray-100">Students</h2>
-          <p className="text-sm text-gray-400 dark:text-gray-500 dark:text-gray-400">
+          <p className="text-sm text-gray-400 dark:text-gray-400">
             {students.filter(s => s.is_active).length} active · {students.filter(s => !s.is_active).length} inactive
           </p>
         </div>
@@ -98,7 +180,7 @@ export function StudentsPage() {
           <MonthSelector month={selectedMonth} year={selectedYear} onChange={(m, y) => { setSelectedMonth(m); setSelectedYear(y) }} />
           <button
             onClick={() => setShowForm(true)}
-            className="flex items-center gap-1.5 px-4 py-2 bg-blue-600 text-white rounded-lg text-sm font-medium hover:bg-blue-700 transition-colors shadow-sm"
+            className="flex items-center gap-1.5 px-4 py-2 bg-blue-600 text-white rounded-lg text-sm font-medium hover:bg-blue-700 transition-colors shadow-sm cursor-pointer"
           >
             <Plus size={16} />
             Add Student
@@ -125,7 +207,7 @@ export function StudentsPage() {
         </div>
       ) : filteredStudents.length === 0 ? (
         <div className="text-center py-20">
-          <p className="text-gray-400 dark:text-gray-500 dark:text-gray-400 text-sm">
+          <p className="text-gray-400 text-sm">
             {students.length === 0
               ? 'No students yet. Click "+ Add Student" to get started.'
               : 'No students match your search.'
@@ -139,14 +221,14 @@ export function StudentsPage() {
               {/* Class Header */}
               <div className="flex items-center justify-between px-4 py-3 border-b border-gray-100 dark:border-gray-700 bg-gray-50/60 dark:bg-gray-900/50">
                 <div className="flex items-center gap-2.5">
-                  <span className="text-xs font-semibold text-blue-700 dark:text-blue-400 bg-blue-50 dark:bg-blue-900/30 border border-blue-100 px-2 py-0.5 rounded-md uppercase tracking-wide">
+                  <span className="text-xs font-semibold text-blue-700 dark:text-blue-400 bg-blue-50 dark:bg-blue-900/30 border border-blue-100 dark:border-blue-800/50 px-2 py-0.5 rounded-md uppercase tracking-wide">
                     Class {cls}
                   </span>
-                  <span className="text-xs text-gray-400 dark:text-gray-500 dark:text-gray-400">
+                  <span className="text-xs text-gray-400">
                     {groupStudents.length} student{groupStudents.length !== 1 ? 's' : ''}
                   </span>
                 </div>
-                <span className="text-xs text-gray-400 dark:text-gray-500 dark:text-gray-400">
+                <span className="text-xs text-gray-400">
                   {groupStudents.filter(s => s.is_active).length} active
                 </span>
               </div>
@@ -156,20 +238,21 @@ export function StudentsPage() {
                 <table className="w-full">
                   <thead>
                     <tr className="border-b border-gray-100 dark:border-gray-700">
-                      <th className="text-left text-xs font-medium text-gray-400 dark:text-gray-500 dark:text-gray-400 uppercase tracking-wider px-4 py-3">Student</th>
-                      <th className="text-left text-xs font-medium text-gray-400 dark:text-gray-500 dark:text-gray-400 uppercase tracking-wider px-4 py-3">Phone</th>
-                      <th className="text-right text-xs font-medium text-gray-400 dark:text-gray-500 dark:text-gray-400 uppercase tracking-wider px-4 py-3">Monthly Fee</th>
-                      <th className="text-center text-xs font-medium text-gray-400 dark:text-gray-500 dark:text-gray-400 uppercase tracking-wider px-4 py-3">Status</th>
-                      <th className="text-center text-xs font-medium text-gray-400 dark:text-gray-500 dark:text-gray-400 uppercase tracking-wider px-4 py-3">
+                      <th className="text-left text-xs font-medium text-gray-400 uppercase tracking-wider px-4 py-3">Student</th>
+                      <th className="text-left text-xs font-medium text-gray-400 uppercase tracking-wider px-4 py-3">Phone</th>
+                      <th className="text-right text-xs font-medium text-gray-400 uppercase tracking-wider px-4 py-3">Monthly Fee</th>
+                      <th className="text-center text-xs font-medium text-gray-400 uppercase tracking-wider px-4 py-3">Status</th>
+                      <th className="text-center text-xs font-medium text-gray-400 uppercase tracking-wider px-4 py-3">
                         {MONTH_NAMES_SHORT[selectedMonth - 1]} {selectedYear}
                       </th>
-                      <th className="text-right text-xs font-medium text-gray-400 dark:text-gray-500 dark:text-gray-400 uppercase tracking-wider px-4 py-3">Actions</th>
+                      <th className="text-right text-xs font-medium text-gray-400 uppercase tracking-wider px-4 py-3">Actions</th>
                     </tr>
                   </thead>
                   <tbody className="divide-y divide-gray-50 dark:divide-gray-700">
                     {groupStudents.map(student => {
-                      const payment = getPaymentForStudent(student.id)
-                      const isPaid = !!payment
+                      const joinedDate = getStudentJoinedDate(student)
+                      const isEnrolled = isStudentEnrolledInMonth(student, selectedMonth, selectedYear)
+                      const incomingCarry = isEnrolled ? getIncomingCarryForward(student) : 0
                       return (
                         <tr
                           key={student.id}
@@ -180,9 +263,17 @@ export function StudentsPage() {
                           }`}
                         >
                           <td className="px-4 py-3">
-                            <span className={`text-sm font-medium ${student.is_active ? 'text-gray-900 dark:text-gray-100' : 'text-gray-400 dark:text-gray-500 dark:text-gray-400'}`}>
-                              {student.name}
-                            </span>
+                            <div>
+                              <span className={`text-sm font-medium ${student.is_active ? 'text-gray-900 dark:text-gray-100' : 'text-gray-400'}`}>
+                                {student.name}
+                              </span>
+                              {joinedDate && (
+                                <p className="text-xs text-gray-400 dark:text-gray-500 flex items-center gap-1 mt-0.5">
+                                  <Calendar size={11} />
+                                  Joined {formatDateDisplay(joinedDate)}
+                                </p>
+                              )}
+                            </div>
                           </td>
                           <td className="px-4 py-3 text-sm text-gray-500 dark:text-gray-400">
                             {student.phone ? (
@@ -200,11 +291,20 @@ export function StudentsPage() {
                               '—'
                             )}
                           </td>
-                          <td className="px-4 py-3 text-sm text-gray-700 dark:text-gray-300 text-right font-medium">{formatCurrency(student.monthly_fee)}</td>
+                          <td className="px-4 py-3 text-right">
+                            <span className="text-sm text-gray-700 dark:text-gray-300 font-medium">
+                              {formatCurrency(student.monthly_fee)}
+                            </span>
+                            {student.is_active && incomingCarry > 0 && (
+                              <p className="text-[11px] text-indigo-600 dark:text-indigo-400 font-medium mt-0.5">
+                                +{formatCurrency(incomingCarry)} from {MONTH_NAMES_SHORT[prevMonth - 1]}
+                              </p>
+                            )}
+                          </td>
                           <td className="px-4 py-3 text-center">
                             <button
                               onClick={() => toggleActive(student.id, !student.is_active)}
-                              className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-xs font-medium transition-colors ${
+                              className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-xs font-medium transition-colors cursor-pointer ${
                                 student.is_active
                                   ? 'bg-emerald-50 dark:bg-emerald-900/30 text-emerald-700 dark:text-emerald-400 hover:bg-emerald-100'
                                   : 'bg-gray-100 dark:bg-gray-700 text-gray-500 dark:text-gray-400 hover:bg-gray-200 dark:hover:bg-gray-600'
@@ -215,44 +315,20 @@ export function StudentsPage() {
                             </button>
                           </td>
                           <td className="px-4 py-3 text-center">
-                            {student.is_active ? (
-                              <button
-                                onClick={() => handlePaymentClick(student)}
-                                className={`inline-flex items-center gap-1 px-2.5 py-1 rounded-lg text-xs font-medium transition-all cursor-pointer ${
-                                  isPaid
-                                    ? 'bg-emerald-50 dark:bg-emerald-900/30 text-emerald-700 dark:text-emerald-400 hover:bg-red-50 dark:hover:bg-red-900/30 hover:text-red-600 dark:hover:text-red-400'
-                                    : 'bg-amber-50 dark:bg-amber-900/30 text-amber-600 dark:text-amber-400 hover:bg-emerald-50 dark:hover:bg-emerald-900/30 hover:text-emerald-700 dark:hover:text-emerald-400'
-                                }`}
-                                title={isPaid ? `₹${payment.amount} — Paid on ${new Date(payment.paid_on).toLocaleDateString('en-IN', { day: 'numeric', month: 'short' })}. Click to undo.` : 'Click to mark as paid'}
-                              >
-                                {isPaid ? (
-                                  <>
-                                    <Check size={12} />
-                                    <span>{formatCurrency(payment.amount)}</span>
-                                  </>
-                                ) : (
-                                  <>
-                                    <Circle size={12} />
-                                    <span>Unpaid</span>
-                                  </>
-                                )}
-                              </button>
-                            ) : (
-                              <span className="text-xs text-gray-300">—</span>
-                            )}
+                            {renderFeeButton(student)}
                           </td>
                           <td className="px-4 py-3 text-right">
                             <div className="flex items-center justify-end gap-1 opacity-0 group-hover:opacity-100 transition-opacity">
                               <button
                                 onClick={() => setEditingStudent(student)}
-                                className="p-1.5 rounded-lg text-gray-400 dark:text-gray-500 dark:text-gray-400 hover:text-blue-600 hover:bg-blue-50 dark:bg-blue-900/30 transition-colors"
+                                className="p-1.5 rounded-lg text-gray-400 hover:text-blue-600 hover:bg-blue-50 dark:hover:bg-blue-900/30 transition-colors cursor-pointer"
                                 title="Edit"
                               >
                                 <Edit2 size={14} />
                               </button>
                               <button
                                 onClick={() => setDeleteConfirm(student)}
-                                className="p-1.5 rounded-lg text-gray-400 dark:text-gray-500 dark:text-gray-400 hover:text-red-600 hover:bg-red-50 transition-colors"
+                                className="p-1.5 rounded-lg text-gray-400 hover:text-red-600 hover:bg-red-50 dark:hover:bg-red-900/30 transition-colors cursor-pointer"
                                 title="Delete"
                               >
                                 <Trash2 size={14} />
@@ -269,8 +345,9 @@ export function StudentsPage() {
               {/* Mobile Cards */}
               <div className="md:hidden divide-y divide-gray-100 dark:divide-gray-700">
                 {groupStudents.map(student => {
-                  const payment = getPaymentForStudent(student.id)
-                  const isPaid = !!payment
+                  const joinedDate = getStudentJoinedDate(student)
+                  const isEnrolled = isStudentEnrolledInMonth(student, selectedMonth, selectedYear)
+                  const incomingCarry = isEnrolled ? getIncomingCarryForward(student) : 0
                   return (
                     <div
                       key={student.id}
@@ -279,8 +356,13 @@ export function StudentsPage() {
                       <div className="flex items-start justify-between mb-2">
                         <div>
                           <p className="font-medium text-sm text-gray-900 dark:text-gray-100">{student.name}</p>
+                          {joinedDate && (
+                            <p className="text-[11px] text-gray-400 dark:text-gray-500 mt-0.5">
+                              Joined {formatDateDisplay(joinedDate)}
+                            </p>
+                          )}
                           <div className="flex items-center gap-2 mt-0.5">
-                            <p className="text-xs text-gray-400 dark:text-gray-500 dark:text-gray-400">{student.phone || 'No phone'}</p>
+                            <p className="text-xs text-gray-400">{student.phone || 'No phone'}</p>
                             {student.phone && (
                               <a
                                 href={`tel:${student.phone}`}
@@ -295,21 +377,30 @@ export function StudentsPage() {
                         <div className="flex items-center gap-1">
                           <button
                             onClick={() => setEditingStudent(student)}
-                            className="p-1.5 rounded-lg text-gray-400 dark:text-gray-500 dark:text-gray-400 hover:text-blue-600 hover:bg-blue-50 dark:bg-blue-900/30 transition-colors"
+                            className="p-1.5 rounded-lg text-gray-400 hover:text-blue-600 hover:bg-blue-50 dark:hover:bg-blue-900/30 transition-colors"
                           >
                             <Edit2 size={14} />
                           </button>
                           <button
                             onClick={() => setDeleteConfirm(student)}
-                            className="p-1.5 rounded-lg text-gray-400 dark:text-gray-500 dark:text-gray-400 hover:text-red-600 hover:bg-red-50 transition-colors"
+                            className="p-1.5 rounded-lg text-gray-400 hover:text-red-600 hover:bg-red-50 dark:hover:bg-red-900/30 transition-colors"
                           >
                             <Trash2 size={14} />
                           </button>
                         </div>
                       </div>
-                      <div className="flex items-center justify-between">
-                        <span className="text-sm font-medium text-gray-700 dark:text-gray-300">{formatCurrency(student.monthly_fee)}</span>
-                        <div className="flex items-center gap-2">
+                      <div className="flex items-center justify-between gap-2">
+                        <div>
+                          <span className="text-sm font-medium text-gray-700 dark:text-gray-300">
+                            {formatCurrency(student.monthly_fee)}
+                          </span>
+                          {student.is_active && incomingCarry > 0 && (
+                            <span className="block text-[11px] text-indigo-600 dark:text-indigo-400 font-medium">
+                              +{formatCurrency(incomingCarry)} from {MONTH_NAMES_SHORT[prevMonth - 1]}
+                            </span>
+                          )}
+                        </div>
+                        <div className="flex items-center gap-2 flex-wrap justify-end">
                           <button
                             onClick={() => toggleActive(student.id, !student.is_active)}
                             className={`text-xs px-2 py-0.5 rounded-full ${
@@ -320,18 +411,7 @@ export function StudentsPage() {
                           >
                             {student.is_active ? '🟢 Active' : '⚪ Inactive'}
                           </button>
-                          {student.is_active && (
-                            <button
-                              onClick={() => handlePaymentClick(student)}
-                              className={`text-xs px-2.5 py-1 rounded-lg font-medium ${
-                                isPaid
-                                  ? 'bg-emerald-50 dark:bg-emerald-900/30 text-emerald-700 dark:text-emerald-400'
-                                  : 'bg-amber-50 dark:bg-amber-900/30 text-amber-600 dark:text-amber-400'
-                              }`}
-                            >
-                              {isPaid ? `✓ ${formatCurrency(payment.amount)}` : '○ Unpaid'}
-                            </button>
-                          )}
+                          {renderFeeButton(student, true)}
                         </div>
                       </div>
                     </div>
@@ -341,7 +421,6 @@ export function StudentsPage() {
             </div>
           ))}
         </div>
-
       )}
 
       {/* Add Student Modal */}
@@ -361,13 +440,17 @@ export function StudentsPage() {
         />
       )}
 
-      {/* Payment Modal */}
+      {/* Payment & Carry Forward Modal */}
       {paymentStudent && (
         <PaymentModal
           student={paymentStudent}
           month={selectedMonth}
           year={selectedYear}
+          existingPayment={getPaymentForStudent(paymentStudent.id)}
+          incomingCarryForward={getIncomingCarryForward(paymentStudent)}
           onMarkPaid={markPaid}
+          onCarryForward={carryForwardFee}
+          onUndo={markUnpaid}
           onClose={() => setPaymentStudent(null)}
         />
       )}
@@ -384,7 +467,7 @@ export function StudentsPage() {
             <div className="flex gap-3">
               <button
                 onClick={() => setDeleteConfirm(null)}
-                className="flex-1 px-3 py-2 border border-gray-200 dark:border-gray-700 rounded-lg text-sm font-medium text-gray-600 hover:bg-gray-50 dark:bg-gray-900 transition-colors"
+                className="flex-1 px-3 py-2 border border-gray-200 dark:border-gray-700 rounded-lg text-sm font-medium text-gray-600 dark:text-gray-300 hover:bg-gray-50 dark:hover:bg-gray-700 transition-colors"
               >
                 Cancel
               </button>

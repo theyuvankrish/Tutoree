@@ -1,18 +1,52 @@
-import { useState, useEffect, useCallback } from 'react'
+import { useState, useEffect, useCallback, useMemo } from 'react'
 import { supabase } from '../lib/supabase'
 import { useAuth } from '../contexts/AuthContext'
+import { isStudentEnrolledInMonth, MONTH_NAMES_SHORT } from '../utils/dateUtils'
 
-export function useDashboard() {
+export function useDashboard(students = []) {
   const { user } = useAuth()
-  const [monthlyData, setMonthlyData] = useState([])
-  const [totalCollected, setTotalCollected] = useState(0)
+  const [rawPayments, setRawPayments] = useState([])
   const [loading, setLoading] = useState(true)
 
-  const fetchMonthlyData = useCallback(async () => {
+  const fetchPaymentsData = useCallback(async () => {
     if (!user) return
     setLoading(true)
 
-    // Fetch last 6 months of payment data
+    const { data, error } = await supabase
+      .from('fee_payments')
+      .select('student_id, month, year, amount')
+      .eq('teacher_id', user.id)
+
+    if (!error && data) {
+      setRawPayments(data)
+    }
+
+    setLoading(false)
+  }, [user])
+
+  useEffect(() => {
+    fetchPaymentsData()
+  }, [fetchPaymentsData])
+
+  const studentMap = useMemo(() => {
+    const map = new Map()
+    students.forEach(s => map.set(s.id, s))
+    return map
+  }, [students])
+
+  // Filter out 0-amount carry-forward markers and any payment prior to a student's joining month
+  const validPayments = useMemo(() => {
+    return rawPayments.filter(p => {
+      if (!p.amount || p.amount <= 0) return false
+      const student = studentMap.get(p.student_id)
+      if (student && !isStudentEnrolledInMonth(student, p.month, p.year)) {
+        return false
+      }
+      return true
+    })
+  }, [rawPayments, studentMap])
+
+  const { monthlyData, totalCollected } = useMemo(() => {
     const now = new Date()
     const months = []
     for (let i = 5; i >= 0; i--) {
@@ -20,53 +54,28 @@ export function useDashboard() {
       months.push({ month: d.getMonth() + 1, year: d.getFullYear() })
     }
 
-    const { data: payments, error } = await supabase
-      .from('fee_payments')
-      .select('month, year, amount')
-      .eq('teacher_id', user.id)
-      .or(
-        months.map(m => `and(month.eq.${m.month},year.eq.${m.year})`).join(',')
-      )
+    const chartData = months.map(m => {
+      const monthPayments = validPayments.filter(p => p.month === m.month && p.year === m.year)
+      const total = monthPayments.reduce((sum, p) => sum + p.amount, 0)
+      return {
+        name: `${MONTH_NAMES_SHORT[m.month - 1]} ${m.year}`,
+        shortName: MONTH_NAMES_SHORT[m.month - 1],
+        month: m.month,
+        year: m.year,
+        collected: total,
+        count: monthPayments.length
+      }
+    })
 
-    if (!error && payments) {
-      const monthNames = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec']
-      const result = months.map(m => {
-        const monthPayments = payments.filter(p => p.month === m.month && p.year === m.year)
-        const total = monthPayments.reduce((sum, p) => sum + p.amount, 0)
-        return {
-          name: `${monthNames[m.month - 1]} ${m.year}`,
-          shortName: monthNames[m.month - 1],
-          month: m.month,
-          year: m.year,
-          collected: total,
-          count: monthPayments.length
-        }
-      })
-      setMonthlyData(result)
-    }
+    const allTimeTotal = validPayments.reduce((sum, p) => sum + p.amount, 0)
 
-    // Fetch all-time total collected
-    const { data: allPayments, error: allError } = await supabase
-      .from('fee_payments')
-      .select('amount')
-      .eq('teacher_id', user.id)
-
-    if (!allError && allPayments) {
-      const total = allPayments.reduce((sum, p) => sum + p.amount, 0)
-      setTotalCollected(total)
-    }
-
-    setLoading(false)
-  }, [user])
-
-  useEffect(() => {
-    fetchMonthlyData()
-  }, [fetchMonthlyData])
+    return { monthlyData: chartData, totalCollected: allTimeTotal }
+  }, [validPayments])
 
   return {
     monthlyData,
     totalCollected,
     loading,
-    refetch: fetchMonthlyData
+    refetch: fetchPaymentsData
   }
 }

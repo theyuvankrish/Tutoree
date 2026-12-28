@@ -11,6 +11,7 @@ CREATE TABLE IF NOT EXISTS students (
   phone TEXT DEFAULT '',
   class TEXT DEFAULT '',
   monthly_fee INTEGER NOT NULL DEFAULT 0,
+  joined_date DATE NOT NULL DEFAULT CURRENT_DATE,
   is_active BOOLEAN NOT NULL DEFAULT true,
   created_at TIMESTAMPTZ DEFAULT now()
 );
@@ -23,6 +24,8 @@ CREATE TABLE IF NOT EXISTS fee_payments (
   month INTEGER NOT NULL CHECK (month >= 1 AND month <= 12),
   year INTEGER NOT NULL CHECK (year >= 2020),
   amount INTEGER NOT NULL DEFAULT 0,
+  is_carried_forward BOOLEAN NOT NULL DEFAULT false,
+  carried_forward_amount INTEGER NOT NULL DEFAULT 0,
   paid_on DATE NOT NULL DEFAULT CURRENT_DATE,
   created_at TIMESTAMPTZ DEFAULT now(),
   UNIQUE(student_id, month, year)
